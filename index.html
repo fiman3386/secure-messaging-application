@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Secure Messaging</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;font-family:Arial,sans-serif;
+  background:linear-gradient(135deg,#0f172a,#1e293b);
+  color:#f1f5f9;min-height:100vh;padding:30px 15px
+}
+.container{max-width:900px;margin:auto}
+header{text-align:center;margin-bottom:30px}
+header h1{font-size:36px;color:#67e8f9}
+header p{color:#cbd5e1}
+.card{
+  background:#1e293b;padding:25px;border-radius:16px;
+  border:1px solid #334155;margin-bottom:22px;
+  box-shadow:0 10px 30px rgba(0,0,0,.15)
+}
+h2{color:#67e8f9;margin-top:0}
+label{display:block;margin:15px 0 8px;font-weight:bold}
+textarea,input{
+  width:100%;padding:13px;border-radius:9px;
+  background:#0f172a;color:white;border:1px solid #475569;
+  font-size:15px
+}
+textarea{min-height:120px;resize:vertical}
+input{height:48px}
+button{
+  padding:12px 18px;border:0;border-radius:9px;
+  font-weight:bold;cursor:pointer;margin-top:12px;
+  background:#06b6d4;color:#082f49
+}
+button:hover{opacity:.88}
+.secondary{background:#334155;color:white}
+.output{
+  background:#0f172a;padding:15px;border-radius:10px;
+  overflow-wrap:anywhere;white-space:pre-wrap;
+  border:1px solid #475569;min-height:60px
+}
+.status{margin-top:12px;white-space:pre-wrap}
+.success{color:#4ade80}
+.error{color:#f87171}
+.small{font-size:13px;color:#94a3b8}
+footer{text-align:center;color:#94a3b8;padding:20px}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+<h1>🔐 Secure Messaging</h1>
+<p>Encrypt and decrypt your messages using AES-GCM</p>
+<p class="small">Cryptography Project • AES-256-GCM • PBKDF2 • SHA-256</p>
+</header>
+
+<div class="card">
+<h2>🔒 Encrypt Message</h2>
+
+<label for="message">Your message</label>
+<textarea id="message" placeholder="Write your secret message here..."></textarea>
+
+<label for="password">Secret password</label>
+<input id="password" type="password" placeholder="Enter a strong password">
+
+<button onclick="encryptMessage()">Encrypt Message</button>
+
+<label>Encrypted message (Ciphertext)</label>
+<div id="encrypted" class="output">Your ciphertext will appear here.</div>
+
+<button class="secondary" onclick="copyCipher()">Copy Ciphertext</button>
+<div id="encryptStatus" class="status"></div>
+</div>
+
+<div class="card">
+<h2>🔓 Decrypt Message</h2>
+
+<label for="cipherInput">Paste encrypted message</label>
+<textarea id="cipherInput" placeholder="Paste the encrypted JSON message here..."></textarea>
+
+<label for="decryptPassword">Secret password</label>
+<input id="decryptPassword" type="password" placeholder="Enter the original password">
+
+<button onclick="decryptMessage()">Decrypt Message</button>
+
+<label>Original message</label>
+<div id="decrypted" class="output">Your decrypted message will appear here.</div>
+
+<div id="decryptStatus" class="status"></div>
+</div>
+
+<div class="card">
+<h2>🛡️ Security Information</h2>
+<p><b>Encryption:</b> AES-256-GCM</p>
+<p><b>Key derivation:</b> PBKDF2 with SHA-256</p>
+<p><b>Iterations:</b> 600,000</p>
+<p><b>Salt:</b> Randomly generated for every encryption</p>
+<p><b>IV:</b> Randomly generated for every encryption</p>
+<p><b>Integrity:</b> GCM authentication detects modifications</p>
+<p class="small">Messages are encrypted and decrypted in your browser. This demo does not send messages or passwords to a server.</p>
+</div>
+
+<footer>
+Secure Messaging Application • Cryptography Project
+</footer>
+</div>
+
+<script>
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function toBase64(bytes){
+  let binary = "";
+  bytes.forEach(b => binary += String.fromCharCode(b));
+  return btoa(binary);
+}
+
+function fromBase64(value){
+  const binary = atob(value);
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
+}
+
+async function deriveKey(password, salt){
+  const material = await crypto.subtle.importKey(
+    "raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"]
+  );
+
+  return crypto.subtle.deriveKey(
+    {
+      name:"PBKDF2",
+      salt:salt,
+      iterations:600000,
+      hash:"SHA-256"
+    },
+    material,
+    {name:"AES-GCM",length:256},
+    false,
+    ["encrypt","decrypt"]
+  );
+}
+
+async function encryptMessage(){
+  const message = document.getElementById("message").value;
+  const password = document.getElementById("password").value;
+  const status = document.getElementById("encryptStatus");
+  const output = document.getElementById("encrypted");
+
+  status.textContent = "";
+  output.textContent = "";
+
+  if(!message.trim() || !password){
+    status.textContent = "Please enter both message and password.";
+    status.className = "status error";
+    return;
+  }
+
+  try{
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(password,salt);
+
+    const ciphertext = await crypto.subtle.encrypt(
+      {name:"AES-GCM",iv:iv},
+      key,
+      encoder.encode(message)
+    );
+
+    const payload = {
+      version:1,
+      algorithm:"AES-256-GCM",
+      kdf:"PBKDF2-SHA256",
+      iterations:600000,
+      salt:toBase64(salt),
+      iv:toBase64(iv),
+      ciphertext:toBase64(new Uint8Array(ciphertext))
+    };
+
+    const result = JSON.stringify(payload);
+    output.textContent = result;
+    document.getElementById("cipherInput").value = result;
+
+    status.textContent = "Message encrypted successfully!";
+    status.className = "status success";
+  }catch(error){
+    status.textContent = "Encryption failed. Try again.";
+    status.className = "status error";
+  }
+}
+
+async function decryptMessage(){
+  const ciphertextText = document.getElementById("cipherInput").value.trim();
+  const password = document.getElementById("decryptPassword").value;
+  const output = document.getElementById("decrypted");
+  const status = document.getElementById("decryptStatus");
+
+  status.textContent = "";
+  output.textContent = "";
+
+  if(!ciphertextText || !password){
+    status.textContent = "Please enter ciphertext and password.";
+    status.className = "status error";
+    return;
+  }
+
+  try{
+    const payload = JSON.parse(ciphertextText);
+
+    if(payload.version !== 1 ||
+       payload.algorithm !== "AES-256-GCM" ||
+       payload.kdf !== "PBKDF2-SHA256" ||
+       payload.iterations !== 600000){
+      throw new Error("Unsupported message format");
+    }
+
+    const salt = fromBase64(payload.salt);
+    const iv = fromBase64(payload.iv);
+    const ciphertext = fromBase64(payload.ciphertext);
+
+    if(salt.length !== 16 || iv.length !== 12){
+      throw new Error("Invalid parameters");
+    }
+
+    const key = await deriveKey(password,salt);
+
+    const plaintext = await crypto.subtle.decrypt(
+      {name:"AES-GCM",iv:iv},
+      key,
+      ciphertext
+    );
+
+    output.textContent = decoder.decode(plaintext);
+    status.textContent = "Message decrypted successfully!";
+    status.className = "status success";
+
+  }catch(error){
+    output.textContent = "Unable to decrypt message.";
+    status.textContent =
+      "Incorrect password or modified/invalid ciphertext.";
+    status.className = "status error";
+  }
+}
+
+async function copyCipher(){
+  const text = document.getElementById("encrypted").textContent;
+  const status = document.getElementById("encryptStatus");
+
+  if(!text || text === "Your ciphertext will appear here."){
+    status.textContent = "Encrypt a message first.";
+    status.className = "status error";
+    return;
+  }
+
+  try{
+    await navigator.clipboard.writeText(text);
+    status.textContent = "Ciphertext copied!";
+    status.className = "status success";
+  }catch(error){
+    status.textContent = "Copy failed. Select and copy the ciphertext manually.";
+    status.className = "status error";
+  }
+}
+</script>
+</body>
+</html>
